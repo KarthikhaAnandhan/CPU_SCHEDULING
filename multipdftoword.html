@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bulk PDF → Word Converter</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&family=Syne:wght@700;800&display=swap');
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg:     #0a0c10;
+  --card:   #111318;
+  --card2:  #181b22;
+  --line:   #222530;
+  --line2:  #2e3345;
+  --acc:    #4ade80;
+  --acc-d:  #166534;
+  --acc-bg: rgba(74,222,128,.07);
+  --txt:    #e2e8f0;
+  --sub:    #64748b;
+  --red:    #f87171;
+  --yel:    #fbbf24;
+  --mono:   'JetBrains Mono', monospace;
+  --head:   'Syne', sans-serif;
+}
+
+body {
+  background: var(--bg);
+  color: var(--txt);
+  font-family: var(--mono);
+  min-height: 100vh;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 3rem 1rem 5rem;
+  background-image: radial-gradient(ellipse 80% 40% at 50% 0%, rgba(74,222,128,.04) 0%, transparent 60%);
+}
+
+.wrap { width: 100%; max-width: 700px; }
+
+.hdr { margin-bottom: 2.5rem; }
+.hdr-tag { font-size:.62rem; letter-spacing:.28em; text-transform:uppercase; color:var(--acc); margin-bottom:.6rem; }
+.hdr h1 { font-family:var(--head); font-size:clamp(2rem,5.5vw,3rem); font-weight:800; letter-spacing:-.03em; line-height:1; }
+.hdr h1 span { color:var(--acc); }
+.hdr p { margin-top:.8rem; font-size:.75rem; color:var(--sub); line-height:1.9; }
+.hdr p code { color:var(--acc); background:var(--card); padding:.1em .4em; border-radius:3px; }
+
+/* ── Browser warning ── */
+.browser-warn {
+  display:none; padding:1rem 1.25rem;
+  background:rgba(248,113,113,.08); border:1px solid rgba(248,113,113,.3);
+  border-radius:6px; font-size:.75rem; color:var(--red);
+  margin-bottom:1.25rem; line-height:1.8;
+}
+.browser-warn.show { display:block; }
+
+/* ── Step box ── */
+.step-box {
+  background:var(--card); border:1px solid var(--line2);
+  border-radius:8px; padding:2rem; margin-bottom:1.25rem;
+}
+.step-label {
+  font-size:.6rem; letter-spacing:.2em; text-transform:uppercase;
+  color:var(--sub); margin-bottom:1rem;
+  display:flex; align-items:center; gap:.6rem;
+}
+.step-label::after { content:''; flex:1; height:1px; background:var(--line); }
+
+/* ── Folder button ── */
+.folder-btn {
+  width:100%; padding:1.4rem;
+  background:var(--card2); border:2px dashed var(--line2);
+  border-radius:6px; color:var(--txt); font-family:var(--mono);
+  font-size:.88rem; cursor:pointer;
+  transition:border-color .2s, background .2s, color .2s;
+  display:flex; align-items:center; justify-content:center; gap:.8rem;
+}
+.folder-btn:hover:not(:disabled) { border-color:var(--acc); background:var(--acc-bg); color:var(--acc); }
+.folder-btn:disabled { opacity:.35; cursor:not-allowed; }
+.folder-btn .icon { font-size:1.5rem; }
+
+/* ── Folder info badge ── */
+.folder-info {
+  display:none; margin-top:1rem; padding:.85rem 1rem;
+  background:var(--acc-bg); border:1px solid var(--acc-d);
+  border-radius:5px; font-size:.75rem;
+  align-items:center; gap:.8rem;
+}
+.folder-info.show { display:flex; }
+.folder-info .fi-icon { font-size:1.2rem; flex-shrink:0; }
+.folder-info .fi-path { flex:1; color:var(--acc); font-weight:500; word-break:break-all; }
+.folder-info .fi-count { color:var(--sub); font-size:.65rem; flex-shrink:0; }
+
+/* ── Scan table ── */
+.scan-table {
+  display:none; flex-direction:column; gap:.32rem;
+  max-height:260px; overflow-y:auto; margin-top:.9rem; padding-right:2px;
+}
+.scan-table.show { display:flex; }
+.scan-table::-webkit-scrollbar { width:3px; }
+.scan-table::-webkit-scrollbar-thumb { background:var(--line2); border-radius:3px; }
+
+.s-row {
+  display:grid; grid-template-columns:1.2rem 1fr auto;
+  align-items:center; gap:.65rem;
+  padding:.55rem .85rem; border-radius:4px; font-size:.72rem;
+  border:1px solid transparent; transition:border-color .3s, background .3s;
+}
+.s-row.pdf    { background:var(--card2); border-color:var(--line); }
+.s-row.skip   { background:transparent; opacity:.38; }
+.s-row.active { background:rgba(251,191,36,.06); border-color:rgba(251,191,36,.3); }
+.s-row.done   { background:var(--acc-bg); border-color:rgba(74,222,128,.3); }
+.s-row.fail   { background:rgba(248,113,113,.05); border-color:rgba(248,113,113,.3); }
+
+.s-row .ri { text-align:center; font-size:.9rem; }
+.s-row .rn { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.s-row.skip .rn { text-decoration:line-through; color:var(--sub); }
+.s-row .rs { font-size:.58rem; letter-spacing:.08em; text-transform:uppercase; color:var(--sub); white-space:nowrap; }
+.s-row.active .rs { color:var(--yel); }
+.s-row.done   .rs { color:var(--acc); }
+.s-row.fail   .rs { color:var(--red); }
+
+/* ── Convert button ── */
+.convert-btn {
+  width:100%; padding:1.1rem;
+  background:var(--acc); color:var(--bg); border:none; border-radius:6px;
+  font-family:var(--head); font-weight:800; font-size:1.05rem;
+  cursor:pointer; display:flex; align-items:center; justify-content:center; gap:.6rem;
+  transition:opacity .2s, transform .1s; margin-bottom:1.25rem;
+}
+.convert-btn:hover:not(:disabled) { opacity:.87; }
+.convert-btn:active:not(:disabled) { transform:scale(.99); }
+.convert-btn:disabled { opacity:.25; cursor:not-allowed; }
+
+/* ── Progress ── */
+.prog-box {
+  display:none; background:var(--card); border:1px solid var(--line2);
+  border-radius:8px; padding:1.25rem 1.5rem; margin-bottom:1.25rem;
+}
+.prog-box.show { display:block; }
+.prog-bg { height:5px; background:var(--line2); border-radius:5px; overflow:hidden; margin-bottom:.65rem; }
+.prog-fill {
+  height:100%;
+  background:linear-gradient(90deg, var(--acc-d), var(--acc));
+  width:0%; transition:width .35s ease; border-radius:5px;
+}
+.prog-meta { display:flex; justify-content:space-between; font-size:.7rem; color:var(--sub); }
+.prog-meta .cur { color:var(--txt); }
+
+/* ── Output section ── */
+.out-box {
+  display:none; background:var(--card); border:1px solid var(--acc-d);
+  border-radius:8px; padding:1.5rem; margin-bottom:1.25rem;
+}
+.out-box.show { display:block; }
+.out-title {
+  font-family:var(--head); font-size:1rem; font-weight:700;
+  color:var(--acc); margin-bottom:1rem;
+}
+.out-list {
+  display:flex; flex-direction:column; gap:.45rem;
+  max-height:280px; overflow-y:auto;
+}
+.out-list::-webkit-scrollbar { width:3px; }
+.out-list::-webkit-scrollbar-thumb { background:var(--acc-d); border-radius:3px; }
+
+.o-row {
+  display:flex; align-items:center; gap:.75rem;
+  padding:.65rem .9rem; background:var(--card2);
+  border-radius:5px; border:1px solid var(--line);
+  animation:fi .3s ease both;
+}
+@keyframes fi { from{opacity:0;transform:translateY(4px)} to{opacity:1;transform:translateY(0)} }
+.o-row .oi { font-size:1.1rem; flex-shrink:0; }
+.o-row .on { flex:1; font-size:.8rem; color:var(--txt); font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.o-row .os { font-size:.62rem; color:var(--sub); flex-shrink:0; }
+.btn-dl {
+  padding:.35rem .7rem; background:var(--acc); color:var(--bg);
+  border-radius:4px; font-family:var(--mono); font-size:.63rem; font-weight:700;
+  text-decoration:none; flex-shrink:0; transition:opacity .2s;
+}
+.btn-dl:hover { opacity:.82; }
+
+.btn-zip {
+  width:100%; margin-top:1rem; padding:.85rem;
+  background:var(--card2); color:var(--acc);
+  border:1px solid var(--acc-d); border-radius:5px;
+  font-family:var(--mono); font-size:.8rem; font-weight:700;
+  cursor:pointer; transition:background .2s;
+}
+.btn-zip:hover { background:var(--acc-d); }
+
+/* ── Log ── */
+.log-title { font-size:.6rem; letter-spacing:.18em; text-transform:uppercase; color:var(--sub); margin-bottom:.5rem; }
+.log-box {
+  background:var(--card); border:1px solid var(--line);
+  border-radius:6px; padding:1rem 1.1rem; font-size:.69rem;
+  line-height:2; color:var(--sub); max-height:160px; overflow-y:auto;
+}
+.log-box::-webkit-scrollbar { width:3px; }
+.log-box::-webkit-scrollbar-thumb { background:var(--line2); }
+.log-box .ok   { color:var(--acc); }
+.log-box .err  { color:var(--red); }
+.log-box .skip { color:var(--sub); }
+.log-box .bold { color:var(--txt); }
+
+.note {
+  margin-top:2rem; padding-top:1.25rem; border-top:1px solid var(--line);
+  font-size:.66rem; color:var(--sub); line-height:2;
+}
+.note code { color:var(--acc); background:var(--card); padding:.1em .4em; border-radius:3px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="hdr">
+    <div class="hdr-tag">// folder-based bulk converter</div>
+    <h1>PDF <span>→</span> WORD</h1>
+    <p>
+      Select a folder → browser reads every file inside →
+      converts all <code>.pdf</code> files to <code>.docx</code> →
+      skips everything else → download output files.
+    </p>
+  </div>
+
+  <!-- Browser compatibility warning -->
+  <div class="browser-warn" id="browserWarn">
+    ⚠ Your browser does not support folder access.<br>
+    Please use <strong>Chrome 86+</strong> or <strong>Edge 86+</strong>.
+    Firefox and Safari do not support <code>showDirectoryPicker()</code>.
+  </div>
+
+  <!-- Step 1: Select Folder -->
+  <div class="step-box">
+    <div class="step-label">Step 1 — Select your input folder</div>
+    <button class="folder-btn" id="folderBtn">
+      <span class="icon">📁</span>
+      <span id="folderBtnTxt">Click to select folder containing PDFs</span>
+    </button>
+    <div class="folder-info" id="folderInfo">
+      <span class="fi-icon">📂</span>
+      <span class="fi-path" id="folderPath">—</span>
+      <span class="fi-count" id="folderCount">—</span>
+    </div>
+    <div class="scan-table" id="scanTable"></div>
+  </div>
+
+  <!-- Step 2: Convert -->
+  <button class="convert-btn" id="convertBtn" disabled>
+    <span id="btnIcon">⚡</span>
+    <span id="btnTxt">Convert All PDFs → .docx</span>
+  </button>
+
+  <!-- Progress -->
+  <div class="prog-box" id="progBox">
+    <div class="prog-bg"><div class="prog-fill" id="progFill"></div></div>
+    <div class="prog-meta">
+      <span class="cur" id="progCur">Starting…</span>
+      <span id="progCount">0 / 0</span>
+    </div>
+  </div>
+
+  <!-- Output folder -->
+  <div class="out-box" id="outBox">
+    <div class="out-title">📂 Output — converted documents</div>
+    <div class="out-list" id="outList"></div>
+    <button class="btn-zip" id="zipBtn">⬇ Download all as .zip</button>
+  </div>
+
+  <!-- Log -->
+  <div class="log-title">// conversion log</div>
+  <div class="log-box" id="logBox"><span class="skip">Waiting for folder selection…</span></div>
+
+  <div class="note">
+    <strong style="color:#1e2a3a">// HOW IT WORKS —</strong>
+    Uses <code>showDirectoryPicker()</code> to read your actual folder.
+    Non-PDF files are automatically skipped.
+    <code>pdf.js</code> extracts text, <code>docx.js</code> builds each <code>.docx</code>.
+    Output downloads to your browser or as a single <code>.zip</code>.
+    Works in Chrome / Edge only — no server, no upload, no install.
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script>
+'use strict';
+
+pdfjsLib.GlobalWorkerOptions.workerSrc =
+  'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+/* ── state ── */
+let dirHandle    = null;
+let scannedFiles = [];   // ALL files { handle, name, isPdf }
+let pdfFiles     = [];   // only PDFs { handle, name }
+let results      = [];   // converted { name, outName, blob, url }
+let libsLoaded   = false;
+let running      = false;
+
+/* ── DOM ── */
+const folderBtn  = document.getElementById('folderBtn');
+const folderBtnTxt = document.getElementById('folderBtnTxt');
+const folderInfo = document.getElementById('folderInfo');
+const folderPath = document.getElementById('folderPath');
+const folderCount= document.getElementById('folderCount');
+const scanTable  = document.getElementById('scanTable');
+const convertBtn = document.getElementById('convertBtn');
+const btnIcon    = document.getElementById('btnIcon');
+const btnTxt     = document.getElementById('btnTxt');
+const progBox    = document.getElementById('progBox');
+const progFill   = document.getElementById('progFill');
+const progCur    = document.getElementById('progCur');
+const progCount  = document.getElementById('progCount');
+const outBox     = document.getElementById('outBox');
+const outList    = document.getElementById('outList');
+const zipBtn     = document.getElementById('zipBtn');
+const logBox     = document.getElementById('logBox');
+
+/* ── browser support ── */
+if (!('showDirectoryPicker' in window)) {
+  document.getElementById('browserWarn').classList.add('show');
+  folderBtn.disabled = true;
+}
+
+/* ══════════════════════════════════════════════════════════════════
+   LOAD LIBRARIES
+══════════════════════════════════════════════════════════════════ */
+function loadScript(src) {
+  return new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = src; s.onload = res;
+    s.onerror = () => rej(new Error('Failed: ' + src));
+    document.head.appendChild(s);
+  });
+}
+async function ensureLibs() {
+  if (libsLoaded) return;
+  await loadScript('https://unpkg.com/docx@8.5.0/build/index.umd.js')
+    .catch(() => loadScript('https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js'));
+  if (!window.docx) throw new Error('docx lib failed to load');
+  await loadScript('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js')
+    .catch(() => loadScript('https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js'));
+  if (!window.JSZip) throw new Error('JSZip failed to load');
+  libsLoaded = true;
+}
+
+/* ══════════════════════════════════════════════════════════════════
+   STEP 1 — SELECT FOLDER & READ ALL FILES
+   Python equivalent:
+     for file in os.listdir(input_folder):
+         if file.lower().endswith(".pdf"):  → convert
+         else: → skip
+══════════════════════════════════════════════════════════════════ */
+folderBtn.addEventListener('click', async () => {
+  try {
+    dirHandle = await window.showDirectoryPicker({ mode: 'read' });
+  } catch(e) {
+    if (e.name !== 'AbortError') log('Could not open folder: ' + e.message, 'err');
+    return;
+  }
+
+  /* reset */
+  scannedFiles = []; pdfFiles = []; results = [];
+  scanTable.innerHTML = ''; outList.innerHTML = '';
+  outBox.classList.remove('show');
+  convertBtn.disabled = true;
+  clearLog();
+
+  log('Reading folder: ' + dirHandle.name, 'bold');
+
+  /* ── Read every entry in the folder ── */
+  for await (const [name, handle] of dirHandle.entries()) {
+    if (handle.kind !== 'file') continue;           // skip sub-folders
+    const isPdf = name.toLowerCase().endsWith('.pdf');
+    scannedFiles.push({ handle, name, isPdf });
+  }
+
+  /* Sort alphabetically */
+  scannedFiles.sort((a, b) => a.name.localeCompare(b.name));
+  pdfFiles = scannedFiles.filter(f => f.isPdf);
+
+  /* Log each file — PDF or skip */
+  for (const f of scannedFiles) {
+    if (f.isPdf) log('  ✓  PDF   : ' + f.name, 'ok');
+    else         log('  ⟳  SKIP  : ' + f.name + '  (not a PDF)', 'skip');
+  }
+
+  /* Show folder info */
+  folderPath.textContent  = dirHandle.name;
+  folderCount.textContent = `${pdfFiles.length} PDF / ${scannedFiles.length} total`;
+  folderInfo.classList.add('show');
+  folderBtnTxt.textContent = 'Change folder';
+
+  /* Render scan table */
+  buildScanTable();
+
+  if (pdfFiles.length === 0) {
+    log('\n⚠  No PDF files found in this folder.', 'err');
+    return;
+  }
+
+  log('\n→ ' + pdfFiles.length + ' PDF file(s) ready to convert.\n', 'bold');
+  convertBtn.disabled = false;
+  scanTable.classList.add('show');
+});
+
+/* ── Build scan table ── */
+function buildScanTable() {
+  scanTable.innerHTML = '';
+  for (const f of scannedFiles) {
+    const row = document.createElement('div');
+    row.className = 's-row ' + (f.isPdf ? 'pdf' : 'skip');
+    row.id = 'sr-' + CSS.escape(f.name);
+    row.innerHTML = `
+      <span class="ri">${f.isPdf ? '📄' : '📎'}</span>
+      <span class="rn">${esc(f.name)}</span>
+      <span class="rs">${f.isPdf ? 'pending' : 'skip'}</span>`;
+    scanTable.appendChild(row);
+  }
+}
+
+function setRowStatus(name, cls, txt) {
+  const row = document.getElementById('sr-' + CSS.escape(name));
+  if (!row) return;
+  row.className = 's-row ' + cls;
+  row.querySelector('.rs').textContent = txt;
+}
+
+/* ══════════════════════════════════════════════════════════════════
+   STEP 2 — CONVERT ALL PDFs → .docx
+   Python equivalent:
+     cv = Converter(pdf_path)
+     cv.convert(docx_path)
+     cv.close()
+     print("✅ Conversion completed!")
+══════════════════════════════════════════════════════════════════ */
+convertBtn.addEventListener('click', async () => {
+  if (running || !pdfFiles.length) return;
+  running = true; results = [];
+  outList.innerHTML = ''; outBox.classList.remove('show');
+
+  convertBtn.disabled = true;
+  btnIcon.textContent = '⏳';
+  btnTxt.textContent  = 'Converting…';
+  progBox.classList.add('show');
+  progFill.style.width = '0%';
+
+  clearLog();
+  log('Input folder  : ' + dirHandle.name, 'bold');
+  log('Output folder : ' + dirHandle.name + '/converted\n', 'bold');
+
+  try {
+    await ensureLibs();
+  } catch(e) {
+    log('Library load failed: ' + e.message, 'err');
+    resetBtn(); running = false; return;
+  }
+
+  let success = 0, failed = 0;
+
+  for (let i = 0; i < pdfFiles.length; i++) {
+    const { handle, name } = pdfFiles[i];
+
+    /* ── same as: docx_path = os.path.join(output_folder, file.replace(".pdf",".docx")) ── */
+    const outName = name.replace(/\.pdf$/i, '.docx');
+
+    /* progress update */
+    progFill.style.width  = Math.round((i / pdfFiles.length) * 100) + '%';
+    progCur.textContent   = 'Converting: ' + name;
+    progCount.textContent = (i + 1) + ' / ' + pdfFiles.length;
+    setRowStatus(name, 'active', 'converting…');
+
+    log('[' + (i+1) + '/' + pdfFiles.length + ']  ' + name, 'bold');
+
+    try {
+      const file = await handle.getFile();         // read from folder
+      const buf  = await file.arrayBuffer();
+
+      const blob = await pdfToDocx(buf, name.replace(/\.pdf$/i, ''));
+      const url  = URL.createObjectURL(blob);
+
+      results.push({ name, outName, blob, url });
+      setRowStatus(name, 'done', '✓ done');
+      log('        ✓  → ' + outName, 'ok');
+      addOutputRow(outName, blob, url, i);
+      success++;
+
+    } catch(e) {
+      setRowStatus(name, 'fail', '✗ failed');
+      log('        ✗  FAILED: ' + e.message, 'err');
+      failed++;
+    }
+
+    await sleep(40);
+  }
+
+  /* Done */
+  progFill.style.width  = '100%';
+  progCur.textContent   = '✅ Conversion completed!';
+  progCount.textContent = success + ' converted' + (failed ? ' | ' + failed + ' failed' : '');
+
+  log('', 'skip');
+  log('─'.repeat(48), 'skip');
+  log('✅ Conversion completed!', 'ok');
+  log('   ' + success + ' PDF(s) → .docx', 'ok');
+  if (failed) log('   ' + failed + ' failed', 'err');
+
+  if (success > 0) outBox.classList.add('show');
+  resetBtn();
+  running = false;
+});
+
+/* ── Add row to output list ── */
+function addOutputRow(outName, blob, url, idx) {
+  const row = document.createElement('div');
+  row.className = 'o-row';
+  row.style.animationDelay = (idx * 0.06) + 's';
+  row.innerHTML = `
+    <span class="oi">📝</span>
+    <span class="on">${esc(outName)}</span>
+    <span class="os">${fmtSize(blob.size)}</span>
+    <a class="btn-dl" href="${url}" download="${esc(outName)}">⬇ Download</a>`;
+  outList.appendChild(row);
+}
+
+/* ── Download all as ZIP ── */
+zipBtn.addEventListener('click', async () => {
+  if (!results.length) return;
+  zipBtn.textContent = '⏳ Building zip…';
+  zipBtn.disabled    = true;
+  try {
+    const zip    = new JSZip();
+    const folder = zip.folder('converted');          // "converted" folder inside zip
+    results.forEach(r => folder.file(r.outName, r.blob));
+    const blob = await zip.generateAsync({ type:'blob', compression:'DEFLATE' });
+    triggerDownload(URL.createObjectURL(blob), (dirHandle?.name || 'output') + '_converted.zip');
+  } catch(e) { alert('ZIP error: ' + e.message); }
+  zipBtn.textContent = '⬇ Download all as .zip';
+  zipBtn.disabled    = false;
+});
+
+/* ══════════════════════════════════════════════════════════════════
+   PDF → DOCX ENGINE
+══════════════════════════════════════════════════════════════════ */
+async function pdfToDocx(arrayBuffer, title) {
+  const pdf   = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+  const pages = [];
+
+  for (let i = 1; i <= pdf.numPages; i++) {
+    const page = await pdf.getPage(i);
+    const ct   = await page.getTextContent();
+    pages.push(extractLines(ct.items));
+  }
+
+  return buildDocx(pages, title);
+}
+
+function extractLines(items) {
+  if (!items.length) return [];
+  const sorted = [...items].sort((a, b) => {
+    const dy = b.transform[5] - a.transform[5];
+    return Math.abs(dy) > 2 ? dy : a.transform[4] - b.transform[4];
+  });
+  const lines = [];
+  let cur = null, curY = null;
+  for (const it of sorted) {
+    const y = Math.round(it.transform[5]);
+    if (curY === null || Math.abs(y - curY) > 3) {
+      if (cur !== null) lines.push(cur);
+      cur = it.str; curY = y;
+    } else {
+      cur += (it.str.startsWith(' ') ? '' : ' ') + it.str;
+    }
+  }
+  if (cur !== null) lines.push(cur);
+  return lines.filter(l => l.trim());
+}
+
+async function buildDocx(pages, title) {
+  const { Document, Paragraph, TextRun, HeadingLevel, PageBreak, Packer } = window.docx;
+  const children = [];
+
+  children.push(new Paragraph({
+    children: [new TextRun({ text: title, bold: true, size: 36 })],
+    heading: HeadingLevel.TITLE,
+    spacing: { after: 360 }
+  }));
+
+  for (let p = 0; p < pages.length; p++) {
+    if (p > 0) children.push(new Paragraph({ children: [new PageBreak()] }));
+    for (const line of pages[p]) {
+      const t = line.trim();
+      if (!t) continue;
+      const isHeading = t.length < 90 && t === t.toUpperCase() && t.length > 4;
+      children.push(isHeading
+        ? new Paragraph({
+            children: [new TextRun({ text: t, bold: true, size: 26 })],
+            heading: HeadingLevel.HEADING_2,
+            spacing: { before: 200, after: 80 }
+          })
+        : new Paragraph({
+            children: [new TextRun({ text: t, size: 24 })],
+            spacing: { after: 80, line: 340 }
+          })
+      );
+    }
+  }
+
+  return Packer.toBlob(new Document({
+    creator: 'Bulk PDF→DOCX',
+    title,
+    sections: [{ properties: {}, children }]
+  }));
+}
+
+/* ── Helpers ── */
+function triggerDownload(url, name) {
+  const a = Object.assign(document.createElement('a'),
+    { href: url, download: name, style: 'display:none' });
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => document.body.removeChild(a), 500);
+}
+
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+function fmtSize(b) {
+  if (b < 1024)    return b + ' B';
+  if (b < 1048576) return (b/1024).toFixed(1) + ' KB';
+  return (b/1048576).toFixed(2) + ' MB';
+}
+
+function esc(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;')
+    .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function clearLog() { logBox.innerHTML = ''; }
+function log(msg, cls = 'skip') {
+  const s = document.createElement('span');
+  s.className = cls;
+  s.textContent = msg + '\n';
+  logBox.appendChild(s);
+  logBox.scrollTop = logBox.scrollHeight;
+}
+
+function resetBtn() {
+  btnIcon.textContent = '⚡';
+  btnTxt.textContent  = 'Convert All PDFs → .docx';
+  convertBtn.disabled = false;
+}
+</script>
+</body>
+</html>
